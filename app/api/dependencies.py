@@ -5,11 +5,15 @@ from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import InvalidCredentialsError
+from app.core.exceptions import InvalidCredentialsError, ForbiddenError
 from app.db.session import get_db_session
-from app.models.user import User
+from app.models.user import User, UserRole
 from app.repositories.user_repository import UserRepository
+from app.repositories.booking_repository import BookingRepository
+from app.repositories.service_repository import ServiceRepository
 from app.services.auth_service import AuthService
+from app.services.service_service import ServiceService
+from app.services.booking_service import BookingService
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -19,11 +23,23 @@ async def get_user_repository(
 ) -> AsyncIterator[UserRepository]:
     yield UserRepository(session)
 
+async def get_service_repository(
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> AsyncIterator[ServiceRepository]:
+    yield ServiceRepository(session)
 
 async def get_auth_service(
     user_repository: Annotated[UserRepository, Depends(get_user_repository)],
 ) -> AsyncIterator[AuthService]:
     yield AuthService(user_repository)
+
+async def get_service_service(
+    repository: Annotated[
+        ServiceRepository,
+        Depends(get_service_repository),
+    ],
+) -> AsyncIterator[ServiceService]:
+    yield ServiceService(repository)
 
 
 async def get_current_user(
@@ -33,3 +49,21 @@ async def get_current_user(
     if credentials is None:
         raise InvalidCredentialsError("Not authenticated")
     return await auth_service.get_current_user(credentials.credentials)
+
+async def get_current_admin(
+        current_user:Annotated[User, Depends(get_current_user)],
+        ) -> User:
+    if current_user.role != UserRole.ADMIN:
+        raise ForbiddenError()
+    return current_user
+
+async def get_booking_repository(
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> AsyncIterator[BookingRepository]:
+    yield BookingRepository(session)
+
+
+async def get_booking_service(
+    repository: Annotated[BookingRepository, Depends(get_booking_repository)],
+) -> AsyncIterator[BookingService]:
+    yield BookingService(repository)

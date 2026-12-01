@@ -2,7 +2,7 @@ from datetime import datetime
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
-
+from app.models.user import UserRole
 
 class UserCreate(BaseModel):
     email: EmailStr
@@ -14,6 +14,7 @@ class UserRead(BaseModel):
     id: UUID
     email: EmailStr
     full_name: str | None
+    role: UserRole
     is_active: bool
     is_superuser: bool
     created_at: datetime

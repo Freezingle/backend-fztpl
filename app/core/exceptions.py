@@ -30,6 +30,10 @@ class InactiveUserError(AppError):
     def __init__(self, message: str = "User account is inactive") -> None:
         super().__init__(message, status.HTTP_403_FORBIDDEN, "inactive_user")
 
+class ForbiddenError(AppError):
+    def __init__(self,message:str="Forbidden")->None:
+        super().__init__(message,status.HTTP_403_FORBIDDEN,"forbidden")
+
 
 class NotFoundError(AppError):
     def __init__(self, message: str = "Resource not found") -> None:
