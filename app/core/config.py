@@ -6,7 +6,7 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    app_name: str = "fastapi-production-starter"
+    app_name: str = "service-booking-and-order-management-system"
     app_env: Literal["development", "testing", "production"] = "development"
     debug: bool = False
     log_level: str = "INFO"

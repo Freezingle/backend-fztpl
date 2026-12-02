@@ -25,7 +25,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     configure_logging(settings.log_level)
 
     app = FastAPI(
-        title="FastAPI Production Starter",
+        title="Service Booking and Order Management System",
         description="Production-oriented FastAPI starter with async PostgreSQL and JWT auth.",
         version="0.1.0",
         docs_url="/docs",
