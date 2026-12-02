@@ -81,7 +81,7 @@ class BookingService:
             scheduled_at=scheduled_at,
             ends_at=ends_at,
             notes=notes,
-            status=BookingStatus.PENDING,
+            status=BookingStatus.CONFIRMED,
         )
 
         # Deactivate the service after successful booking creation.

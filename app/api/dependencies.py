@@ -69,6 +69,12 @@ async def get_booking_repository(
 
 
 async def get_booking_service(
-    repository: Annotated[BookingRepository, Depends(get_booking_repository)],
-) -> AsyncIterator[BookingService]:
-    yield BookingService(repository)
+    session: AsyncSession = Depends(get_db_session),
+):
+    booking_repository = BookingRepository(session)
+    service_repository = ServiceRepository(session)
+
+    yield BookingService(
+        repository=booking_repository,
+        service_repository=service_repository,
+    )
