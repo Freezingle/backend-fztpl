@@ -23,7 +23,10 @@ async def test_health_endpoint(client: AsyncClient) -> None:
     response = await client.get("/api/v1/health")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "service": "fastapi-production-starter"}
+    assert response.json() == {
+        "status": "ok",
+        "service": "service-booking-and-order-management-system",
+    }
 
 
 async def test_user_registration(client: AsyncClient) -> None:
