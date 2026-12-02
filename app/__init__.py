@@ -1,1 +1,1 @@
-"""FastAPI Production Starter application package."""
+"""Service Booking and Order Management System application package."""

@@ -2,7 +2,9 @@ from datetime import datetime
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
 from app.models.user import UserRole
+
 
 class UserCreate(BaseModel):
     email: EmailStr

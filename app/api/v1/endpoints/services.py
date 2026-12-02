@@ -1,4 +1,3 @@
-
 from typing import Annotated
 from uuid import UUID
 
@@ -57,6 +56,7 @@ async def get_service(
 
     if not service.is_active:
         from app.core.exceptions import NotFoundError
+
         raise NotFoundError("Service not found")
 
     return service

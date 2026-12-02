@@ -1,14 +1,15 @@
 from datetime import UTC, datetime
-from enum import Enum
+from enum import StrEnum
 from uuid import UUID, uuid4
 
-from sqlalchemy import Boolean, DateTime, Enum as SAEnum, String, func
+from sqlalchemy import Boolean, DateTime, String, func
+from sqlalchemy import Enum as SAEnum
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
 
 
-class UserRole(str,Enum):
+class UserRole(StrEnum):
     CUSTOMER = "CUSTOMER"
     ADMIN = "ADMIN"
 
@@ -21,10 +22,8 @@ class User(Base):
     hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
     full_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
-    role: Mapped[UserRole]= mapped_column(
-        SAEnum(UserRole,name="user_role"),
-        default=UserRole.CUSTOMER,
-        nullable=False
+    role: Mapped[UserRole] = mapped_column(
+        SAEnum(UserRole, name="user_role"), default=UserRole.CUSTOMER, nullable=False
     )
 
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)

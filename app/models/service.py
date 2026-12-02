@@ -7,6 +7,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
 
+
 class Service(Base):
     __tablename__ = "services"
 
@@ -15,7 +16,7 @@ class Service(Base):
         CheckConstraint("duration_minutes > 0", name="ck_services_duration_positive"),
     )
 
-    id: Mapped[UUID]= mapped_column(primary_key=True, default=uuid4)
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
 
     name: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)

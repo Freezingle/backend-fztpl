@@ -1,16 +1,16 @@
-# FastAPI Production Starter
+# Service Booking and Order Management System
 
 [![Python](https://img.shields.io/badge/Python-3.12%2B-blue)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.124%2B-009688)](https://fastapi.tiangolo.com/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-336791)](https://www.postgresql.org/)
-[![CI](https://github.com/devanasly/fastapi-production-starter/actions/workflows/ci.yml/badge.svg)](https://github.com/devanasly/fastapi-production-starter/actions/workflows/ci.yml)
+[![CI](https://github.com/Freezingle/backend-fztpl/actions/workflows/ci.yml/badge.svg)](https://github.com/Freezingle/backend-fztpl/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-A production-oriented FastAPI starter demonstrating clean backend architecture, authentication, PostgreSQL, migrations, Docker, testing, and CI.
+A FastAPI backend for a service booking and order management system: customers browse a service catalog and book appointments, while administrators manage services and move bookings through their lifecycle. Built with async PostgreSQL, JWT authentication with customer and admin roles, Alembic migrations, Docker, and a layered test suite.
 
 ## Overview
 
-This project is a pragmatic backend starter for building REST APIs with FastAPI. It keeps the architecture clear without adding unnecessary enterprise machinery: routers handle HTTP concerns, services hold business logic, repositories own data access, and SQLAlchemy manages persistence.
+The backend keeps the architecture clear without adding unnecessary machinery: routers handle HTTP concerns, services hold business logic, repositories own data access, and SQLAlchemy manages persistence.
 
 ## Features
 
@@ -19,11 +19,15 @@ This project is a pragmatic backend starter for building REST APIs with FastAPI.
 - Alembic migrations using application metadata
 - Pydantic v2 schemas and `pydantic-settings` configuration
 - JWT bearer authentication with expiring access tokens
+- Customer and admin roles, enforced by dependency-level authorization
 - Argon2 password hashing through `pwdlib`
+- Service catalog CRUD, restricted to administrators
+- Booking lifecycle: `PENDING` → `CONFIRMED` → `IN_PROGRESS` → `COMPLETED`, plus cancellation
+- Double-booking prevention backed by PostgreSQL row locks
 - Centralized error responses
 - Configurable CORS and logging
 - Dockerfile and Docker Compose with PostgreSQL health checks
-- Pytest API tests with isolated async SQLite
+- Unit, integration, security, concurrency, and end-to-end tests
 - Ruff linting, import sorting, and formatting
 - GitHub Actions CI
 
@@ -38,7 +42,7 @@ flowchart TD
     Session --> Database[(PostgreSQL)]
 ```
 
-The API layer validates HTTP input and output. The service layer coordinates authentication behavior. The repository layer encapsulates database queries.
+The API layer validates HTTP input and output. The service layer enforces booking rules and role-based policy. The repository layer encapsulates database queries and locking.
 
 ## Request Flow
 
@@ -46,17 +50,17 @@ The API layer validates HTTP input and output. The service layer coordinates aut
 sequenceDiagram
     participant C as Client
     participant R as Router
-    participant S as Auth Service
-    participant Repo as User Repository
+    participant S as Booking Service
+    participant Repo as Booking Repository
     participant DB as PostgreSQL
-    C->>R: POST /api/v1/auth/login
-    R->>S: credentials
-    S->>Repo: find user by email
-    Repo->>DB: SELECT users
-    DB-->>Repo: user row
-    Repo-->>S: user model
-    S-->>R: JWT access token
-    R-->>C: TokenResponse
+    C->>R: POST /api/v1/bookings/
+    R->>S: customer, service, scheduled time
+    S->>Repo: find overlapping booking (FOR UPDATE)
+    Repo->>DB: SELECT bookings
+    DB-->>Repo: existing rows
+    Repo-->>S: overlap result
+    S-->>R: BookingRead (or 409 Conflict)
+    R-->>C: 201 Created
 ```
 
 ## Project Structure
@@ -68,7 +72,9 @@ app/
     v1/
       endpoints/
         auth.py
+        bookings.py
         health.py
+        services.py
         users.py
       router.py
   core/
@@ -80,18 +86,33 @@ app/
     base.py
     session.py
   models/
+    booking.py
+    service.py
     user.py
   repositories/
+    booking_repository.py
+    service_repository.py
     user_repository.py
   schemas/
     auth.py
+    booking.py
     common.py
+    service.py
     user.py
   services/
     auth_service.py
+    booking_service.py
+    service_service.py
 alembic/
+  versions/
 tests/
+  unit/
+  integration/
+  security/
+  concurrency/
+  e2e/
 .github/workflows/
+scripts/
 ```
 
 ## Tech Stack
@@ -113,8 +134,8 @@ tests/
 Clone the repository and copy the sample environment:
 
 ```bash
-git clone https://github.com/devanasly/fastapi-production-starter.git
-cd fastapi-production-starter
+git clone https://github.com/Freezingle/backend-fztpl.git
+cd backend-fztpl
 cp .env.example .env
 ```
 
@@ -128,7 +149,7 @@ Create a virtual environment and install dependencies:
 python -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install ".[dev]"
+python -m pip install -e ".[dev]"
 ```
 
 On Windows PowerShell:
@@ -137,7 +158,7 @@ On Windows PowerShell:
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-python -m pip install ".[dev]"
+python -m pip install -e ".[dev]"
 ```
 
 Run the API locally:
@@ -151,6 +172,12 @@ Open:
 - Swagger UI: http://localhost:8000/docs
 - ReDoc: http://localhost:8000/redoc
 - Health: http://localhost:8000/api/v1/health
+
+Create the first administrator account with the interactive script:
+
+```bash
+python -m scripts.create_admin
+```
 
 ## Environment Variables
 
@@ -204,14 +231,26 @@ The API is available at http://localhost:8000. PostgreSQL data is stored in the 
 
 ## API Endpoints
 
-| Method | Path | Description |
-| --- | --- | --- |
-| `GET` | `/api/v1/health` | Basic service health |
-| `GET` | `/api/v1/ready` | Database readiness check |
-| `POST` | `/api/v1/auth/register` | Register a user |
-| `POST` | `/api/v1/auth/login` | Exchange credentials for a bearer token |
-| `GET` | `/api/v1/auth/me` | Return the authenticated user |
-| `GET` | `/api/v1/users/{user_id}` | Return the authenticated user's account details |
+All endpoints are prefixed with `/api/v1`. Protected endpoints require `Authorization: Bearer <token>`.
+
+| Method | Path | Access | Description |
+| --- | --- | --- | --- |
+| `GET` | `/health` | Public | Basic service health |
+| `GET` | `/ready` | Public | Database readiness check |
+| `POST` | `/auth/register` | Public | Register a customer account |
+| `POST` | `/auth/login` | Public | Exchange credentials for a bearer token |
+| `GET` | `/auth/me` | Authenticated | Return the authenticated user |
+| `GET` | `/users/{user_id}` | Authenticated | Return the authenticated user's account details |
+| `POST` | `/services/` | Admin | Create a service |
+| `GET` | `/services/` | Public | List services with pagination and search |
+| `GET` | `/services/{service_id}` | Public | Return a single service |
+| `PATCH` | `/services/{service_id}` | Admin | Update a service |
+| `DELETE` | `/services/{service_id}` | Admin | Delete a service |
+| `POST` | `/bookings/` | Authenticated | Book a service |
+| `GET` | `/bookings/me` | Authenticated | List the caller's bookings, filterable by status |
+| `POST` | `/bookings/{booking_id}/cancel` | Authenticated (owner) | Cancel a booking |
+| `GET` | `/bookings/` | Admin | List all bookings, filterable by status and service |
+| `PATCH` | `/bookings/{booking_id}/status` | Admin | Advance or change a booking's status |
 
 ## Authentication Flow
 
@@ -229,17 +268,43 @@ Passwords are hashed with Argon2. Successful login returns an expiring JWT acces
 Authorization: Bearer <token>
 ```
 
-Refresh tokens are intentionally not included. A starter should not demonstrate incomplete token rotation or storage.
+Refresh tokens are intentionally not included, so the API does not demonstrate incomplete token rotation or storage.
 
 ## Testing
 
-Run tests:
+Install the development dependencies (this also installs the app in editable mode):
+
+```bash
+python -m pip install -e ".[dev]"
+```
+
+Run the whole suite:
 
 ```bash
 pytest
 ```
 
-Tests use an isolated in-memory SQLite database for speed and do not call external services. Production and Docker use PostgreSQL.
+### Test layers
+
+| Directory | Purpose |
+| --- | --- |
+| `tests/unit` | Service and security logic against in-memory repository doubles. No database or HTTP layer. |
+| `tests/integration` | Repositories, services and endpoints against an isolated SQLite database per test. |
+| `tests/security` | Authentication, authorization/IDOR, token forgery, CORS and error-leak checks. |
+| `tests/concurrency` | Double-booking and status races against PostgreSQL row locks. |
+| `tests/e2e` | Complete customer and admin journeys through the public API. |
+
+Every test receives its own SQLite file under `tmp_path`, so no external service is required and tests are isolated from each other.
+
+### Concurrency tests
+
+`tests/concurrency` requires PostgreSQL: SQLite ignores `SELECT ... FOR UPDATE`, so it cannot demonstrate that the booking lock prevents double-booking. Point `TEST_POSTGRES_URL` at a disposable database; the fixtures create and drop their own schema.
+
+```bash
+TEST_POSTGRES_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/testdb pytest tests/concurrency
+```
+
+Without that variable the concurrency tests are skipped, so a plain `pytest` run still passes. Production and Docker use PostgreSQL, and CI starts a PostgreSQL service so this layer runs there too.
 
 ## Linting / Formatting
 
@@ -263,7 +328,7 @@ ruff format .
 
 ## CI/CD
 
-GitHub Actions runs on pushes to `main` and pull requests. The workflow installs the package with development dependencies, checks Ruff formatting, runs Ruff linting, and executes pytest.
+GitHub Actions runs on pushes to `main` and pull requests. The workflow installs the package with development dependencies, checks Ruff formatting, runs Ruff linting, and executes pytest against a PostgreSQL service container (`postgres:17-alpine`). The service is exposed as `TEST_POSTGRES_URL`, so the concurrency tests run in CI instead of being skipped.
 
 ## Security Notes
 
@@ -272,20 +337,10 @@ GitHub Actions runs on pushes to `main` and pull requests. The workflow installs
 - `.env.example` contains local placeholders only.
 - Passwords are never stored or returned in plaintext.
 - JWT access tokens expire.
+- Admin-only endpoints are enforced server-side, not just in the UI.
+- Customers can only cancel their own bookings.
 - Error responses avoid stack traces, SQL details, file paths, and secrets.
 - Production must use explicit CORS origins and a strong JWT secret.
-
-This starter applies sensible defaults, but every production deployment still needs environment-specific review.
-
-## How To Use As A Starter
-
-1. Replace the package name and README metadata.
-2. Change `JWT_SECRET_KEY` and database credentials outside source control.
-3. Add domain models under `app/models`.
-4. Add repositories for database access.
-5. Keep business logic in services instead of route handlers.
-6. Generate Alembic migrations for schema changes.
-7. Extend tests alongside new endpoints.
 
 ## Contributing
 
@@ -297,8 +352,4 @@ This project is licensed under the MIT License. See [LICENSE](LICENSE).
 
 ## Author
 
-Anas Emad Alkhoddar
-
-- GitHub: https://github.com/devanasly
-- Portfolio: https://devanas.ly
-- LinkedIn: https://www.linkedin.com/in/anas-alkhoddar
+Anmol Khatiwada

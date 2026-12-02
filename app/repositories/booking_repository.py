@@ -1,4 +1,3 @@
-
 from uuid import UUID
 
 from sqlalchemy import select
@@ -6,7 +5,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.booking import Booking, BookingStatus
 from app.models.service import Service
-
 
 BLOCKING_STATUSES = [
     BookingStatus.PENDING,
@@ -84,11 +82,7 @@ class BookingRepository:
         if status is not None:
             query = query.where(Booking.status == status)
 
-        query = (
-            query.order_by(Booking.scheduled_at.desc())
-            .offset(offset)
-            .limit(limit)
-        )
+        query = query.order_by(Booking.scheduled_at.desc()).offset(offset).limit(limit)
 
         result = await self.session.execute(query)
         return list(result.scalars().all())
@@ -108,13 +102,13 @@ class BookingRepository:
         if service_id is not None:
             query = query.where(Booking.service_id == service_id)
 
-        query = (
-            query.order_by(Booking.scheduled_at.desc())
-            .offset(offset)
-            .limit(limit)
-        )
+        query = query.order_by(Booking.scheduled_at.desc()).offset(offset).limit(limit)
 
         result = await self.session.execute(query)
         return list(result.scalars().all())
 
-    
+    async def update_status(self, booking: Booking, status: BookingStatus) -> Booking:
+        booking.status = status
+        await self.session.flush()
+        await self.session.refresh(booking)
+        return booking

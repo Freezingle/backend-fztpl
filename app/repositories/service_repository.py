@@ -1,4 +1,3 @@
-
 from uuid import UUID
 
 from sqlalchemy import select
@@ -12,9 +11,7 @@ class ServiceRepository:
         self.session = session
 
     async def get_by_id(self, service_id: UUID) -> Service | None:
-        result = await self.session.execute(
-            select(Service).where(Service.id == service_id)
-        )
+        result = await self.session.execute(select(Service).where(Service.id == service_id))
         return result.scalar_one_or_none()
 
     async def list(

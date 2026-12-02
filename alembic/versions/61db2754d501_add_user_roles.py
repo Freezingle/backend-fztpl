@@ -7,12 +7,8 @@ Create Date: 2026-12-01 09:59:22.058722
 
 from collections.abc import Sequence
 
-from alembic import op
-import sqlalchemy as sa
-
-
-revision: str = '61db2754d501'
-down_revision: str | None = '202609140001'
+revision: str = "61db2754d501"
+down_revision: str | None = "202609140001"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

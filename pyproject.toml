@@ -1,7 +1,6 @@
 [project]
-name = "fastapi-production-starter"
+name = "service-booking-and-order-management-system"
 version = "0.1.0"
-description = "A production-oriented FastAPI starter with async PostgreSQL, JWT authentication, migrations, Docker, tests, and CI."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
@@ -67,7 +66,11 @@ line-ending = "auto"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 filterwarnings = [
   "error",
+]
+markers = [
+  "postgres: requires a PostgreSQL server reachable through TEST_POSTGRES_URL",
 ]

@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.api.v1.endpoints import auth, health, users, services, bookings
+from app.api.v1.endpoints import auth, bookings, health, services, users
 
 api_router = APIRouter()
 api_router.include_router(health.router, tags=["health"])
