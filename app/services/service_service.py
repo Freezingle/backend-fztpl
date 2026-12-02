@@ -24,8 +24,10 @@ class ServiceService:
 
     async def get(self, service_id: UUID) -> Service:
         service = await self.repository.get_by_id(service_id)
+
         if service is None:
             raise NotFoundError("Service not found")
+
         return service
 
     async def list(
@@ -43,16 +45,25 @@ class ServiceService:
             active_only=active_only,
         )
 
-    async def update(self, service_id: UUID, data: ServiceUpdate) -> Service:
+    async def update(
+        self,
+        service_id: UUID,
+        data: ServiceUpdate,
+    ) -> Service:
         service = await self.get(service_id)
+
+        if not service.is_active:
+            raise NotFoundError("Cannot update an inactive service")
+
         update_data = data.model_dump(exclude_unset=True)
 
-        if "name" in update_data:
+        if "name" in update_data and update_data["name"] is not None:
             services = await self.repository.list(
                 search=update_data["name"],
                 active_only=False,
                 limit=100,
             )
+
             if any(
                 item.id != service_id and item.name.lower() == update_data["name"].lower()
                 for item in services
@@ -63,4 +74,22 @@ class ServiceService:
 
     async def delete(self, service_id: UUID) -> None:
         service = await self.get(service_id)
-        await self.repository.delete(service)
+
+        if not service.is_active:
+            raise NotFoundError("Service is already inactive")
+
+        await self.repository.update(
+            service,
+            {"is_active": False},
+        )
+
+    async def activate(self, service_id: UUID) -> Service:
+        service = await self.get(service_id)
+
+        if service.is_active:
+            return service
+
+        return await self.repository.update(
+            service,
+            {"is_active": True},
+        )
