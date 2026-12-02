@@ -304,7 +304,7 @@ Every test receives its own SQLite file under `tmp_path`, so no external service
 TEST_POSTGRES_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/testdb pytest tests/concurrency
 ```
 
-Without that variable the concurrency tests are skipped, so a plain `pytest` run still passes. Production and Docker use PostgreSQL.
+Without that variable the concurrency tests are skipped, so a plain `pytest` run still passes. Production and Docker use PostgreSQL, and CI starts a PostgreSQL service so this layer runs there too.
 
 ## Linting / Formatting
 
@@ -328,7 +328,7 @@ ruff format .
 
 ## CI/CD
 
-GitHub Actions runs on pushes to `main` and pull requests. The workflow installs the package with development dependencies, checks Ruff formatting, runs Ruff linting, and executes pytest.
+GitHub Actions runs on pushes to `main` and pull requests. The workflow installs the package with development dependencies, checks Ruff formatting, runs Ruff linting, and executes pytest against a PostgreSQL service container (`postgres:17-alpine`). The service is exposed as `TEST_POSTGRES_URL`, so the concurrency tests run in CI instead of being skipped.
 
 ## Security Notes
 
