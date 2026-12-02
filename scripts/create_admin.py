@@ -1,24 +1,23 @@
 import asyncio
 import getpass
 
+from sqlalchemy import select
+
 from app.core.security import hash_password
 from app.db.session import AsyncSessionLocal
 from app.models.user import User, UserRole
-from sqlalchemy import select
 
 
 async def create_admin() -> None:
-    email = input("Admin email: ").strip().lower()
-    full_name = input("Admin full name: ").strip()
-    password = getpass.getpass("Admin password: ")
+    email = (await asyncio.to_thread(input, "Admin email: ")).strip().lower()
+    full_name = (await asyncio.to_thread(input, "Admin full name: ")).strip()
+    password = await asyncio.to_thread(getpass.getpass, "Admin password: ")
 
     if len(password) < 8:
         raise ValueError("Password must be at least 8 characters")
 
     async with AsyncSessionLocal() as session:
-        result = await session.execute(
-            select(User).where(User.email == email)
-        )
+        result = await session.execute(select(User).where(User.email == email))
         existing_user = result.scalar_one_or_none()
 
         if existing_user:
@@ -26,9 +25,7 @@ async def create_admin() -> None:
                 print("This admin account already exists.")
                 return
 
-            raise ValueError(
-                "An account with this email already exists as a customer."
-            )
+            raise ValueError("An account with this email already exists as a customer.")
 
         admin = User(
             email=email,

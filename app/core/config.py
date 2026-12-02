@@ -47,6 +47,7 @@ class Settings(BaseSettings):
             # Accept JSON array format too, in case someone uses it
             if value.startswith("["):
                 import json
+
                 return json.loads(value)
             return [origin.strip() for origin in value.split(",") if origin.strip()]
         return value

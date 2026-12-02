@@ -1,10 +1,10 @@
-
-from datetime import UTC, datetime,timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from app.core.exceptions import AppError, NotFoundError
 from app.models.booking import Booking, BookingStatus
 from app.repositories.booking_repository import BookingRepository
+
 
 class BookingService:
     ALLOWED_TRANSITIONS = {
@@ -117,8 +117,7 @@ class BookingService:
 
         if new_status not in allowed:
             raise AppError(
-                f"Cannot change booking status from "
-                f"{booking.status.value} to {new_status.value}",
+                f"Cannot change booking status from {booking.status.value} to {new_status.value}",
                 409,
                 "invalid_status_transition",
             )

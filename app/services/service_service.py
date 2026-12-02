@@ -1,4 +1,3 @@
-
 from uuid import UUID
 
 from app.core.exceptions import DuplicateResourceError, NotFoundError
@@ -55,8 +54,7 @@ class ServiceService:
                 limit=100,
             )
             if any(
-                item.id != service_id
-                and item.name.lower() == update_data["name"].lower()
+                item.id != service_id and item.name.lower() == update_data["name"].lower()
                 for item in services
             ):
                 raise DuplicateResourceError("A service with this name already exists")
