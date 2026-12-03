@@ -137,14 +137,15 @@ async def test_update_missing_service_raises_not_found() -> None:
         await service.update(uuid4(), ServiceUpdate(name="Any"))
 
 
-async def test_delete_removes_service() -> None:
+async def test_delete_deactivates_service() -> None:
     service, repository = build_service()
     existing = repository.add()
 
     await service.delete(existing.id)
 
-    assert repository.services == []
-    assert repository.deleted == [existing]
+    assert existing.is_active is False
+    assert repository.services == [existing]
+    assert repository.deleted == []
 
 
 async def test_delete_missing_service_raises_not_found() -> None:

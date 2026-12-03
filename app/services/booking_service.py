@@ -4,7 +4,6 @@ from uuid import UUID
 from app.core.exceptions import AppError, NotFoundError
 from app.models.booking import Booking, BookingStatus
 from app.repositories.booking_repository import BookingRepository
-from app.repositories.service_repository import ServiceRepository
 
 
 class BookingService:
@@ -24,13 +23,8 @@ class BookingService:
         BookingStatus.CANCELLED: set(),
     }
 
-    def __init__(
-        self,
-        repository: BookingRepository,
-        service_repository: ServiceRepository,
-    ):
+    def __init__(self, repository: BookingRepository):
         self.repository = repository
-        self.service_repository = service_repository
 
     async def create_booking(
         self,
@@ -73,7 +67,7 @@ class BookingService:
                 "booking_conflict",
             )
 
-        booking = await self.repository.create(
+        return await self.repository.create(
             customer_id=customer_id,
             service_id=service.id,
             service_name=service.name,
@@ -82,15 +76,8 @@ class BookingService:
             scheduled_at=scheduled_at,
             ends_at=ends_at,
             notes=notes,
-            status=BookingStatus.CONFIRMED,
+            status=BookingStatus.PENDING,
         )
-
-        await self.service_repository.update(
-            service,
-            {"is_active": False},
-        )
-
-        return booking
 
     async def _cancel_booking(self, booking: Booking) -> Booking:
         if BookingStatus.CANCELLED not in self.ALLOWED_TRANSITIONS[booking.status]:
@@ -100,20 +87,10 @@ class BookingService:
                 "invalid_status_transition",
             )
 
-        booking = await self.repository.update_status(
+        return await self.repository.update_status(
             booking,
             BookingStatus.CANCELLED,
         )
-
-        service = await self.service_repository.get_by_id(booking.service_id)
-
-        if service is not None and not service.is_active:
-            await self.service_repository.update(
-                service,
-                {"is_active": True},
-            )
-
-        return booking
 
     async def cancel_booking(
         self,
