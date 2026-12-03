@@ -1,15 +1,23 @@
-"""Integration tests for registration, login and the current-user endpoint."""
+"""Integration tests for registration, login, refresh and the current-user endpoint."""
+
+from datetime import UTC, datetime, timedelta
 
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import verify_password
+from app.core.security import (
+    create_refresh_token,
+    hash_refresh_token,
+    verify_password,
+)
+from app.models.refresh_token import RefreshToken
 from app.models.user import User
 from tests.helpers import DEFAULT_PASSWORD
 
 REGISTER_URL = "/api/v1/auth/register"
 LOGIN_URL = "/api/v1/auth/login"
+REFRESH_URL = "/api/v1/auth/refresh"
 ME_URL = "/api/v1/auth/me"
 
 
@@ -100,6 +108,7 @@ async def test_login_returns_bearer_token(
     payload = response.json()
     assert payload["token_type"] == "bearer"
     assert payload["access_token"]
+    assert payload["refresh_token"]
 
 
 async def test_login_is_case_insensitive_for_email(
@@ -170,3 +179,119 @@ async def test_me_rejects_a_token_for_a_deleted_user(
     response = await client.get(ME_URL, headers=auth_headers)
 
     assert response.status_code == 401
+
+
+async def login(client: AsyncClient, credentials: dict[str, str]) -> dict[str, str]:
+    response = await client.post(LOGIN_URL, json=credentials)
+    assert response.status_code == 200
+    return response.json()
+
+
+async def test_login_stores_only_a_hash_of_the_refresh_token(
+    client: AsyncClient, db_session: AsyncSession, customer_credentials: dict[str, str]
+) -> None:
+    tokens = await login(client, customer_credentials)
+
+    result = await db_session.execute(select(RefreshToken))
+    stored = result.scalars().all()
+
+    assert len(stored) == 1
+    assert stored[0].token_hash == hash_refresh_token(tokens["refresh_token"])
+    assert tokens["refresh_token"] not in {token.token_hash for token in stored}
+
+
+async def test_refresh_returns_a_new_token_pair(
+    client: AsyncClient, customer_credentials: dict[str, str]
+) -> None:
+    original = await login(client, customer_credentials)
+
+    response = await client.post(REFRESH_URL, json={"refresh_token": original["refresh_token"]})
+
+    assert response.status_code == 200
+    refreshed = response.json()
+    assert refreshed["token_type"] == "bearer"
+    assert refreshed["refresh_token"] != original["refresh_token"]
+
+    me = await client.get(ME_URL, headers={"Authorization": f"Bearer {refreshed['access_token']}"})
+    assert me.status_code == 200
+
+
+async def test_refresh_revokes_the_old_token(
+    client: AsyncClient, db_session: AsyncSession, customer_credentials: dict[str, str]
+) -> None:
+    original = await login(client, customer_credentials)
+
+    await client.post(REFRESH_URL, json={"refresh_token": original["refresh_token"]})
+
+    result = await db_session.execute(
+        select(RefreshToken).where(
+            RefreshToken.token_hash == hash_refresh_token(original["refresh_token"])
+        )
+    )
+    assert result.scalar_one().revoked_at is not None
+
+    reused = await client.post(REFRESH_URL, json={"refresh_token": original["refresh_token"]})
+    assert reused.status_code == 401
+    assert reused.json()["error"]["code"] == "invalid_credentials"
+
+
+async def test_refresh_rejects_unknown_token(client: AsyncClient) -> None:
+    response = await client.post(REFRESH_URL, json={"refresh_token": "never-issued"})
+
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "invalid_credentials"
+
+
+async def test_refresh_rejects_revoked_token(
+    client: AsyncClient, db_session: AsyncSession, customer_credentials: dict[str, str]
+) -> None:
+    tokens = await login(client, customer_credentials)
+    result = await db_session.execute(select(RefreshToken))
+    stored = result.scalar_one()
+    stored.revoked_at = datetime.now(UTC)
+    await db_session.commit()
+
+    response = await client.post(REFRESH_URL, json={"refresh_token": tokens["refresh_token"]})
+
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "invalid_credentials"
+
+
+async def test_refresh_rejects_expired_token(
+    client: AsyncClient, db_session: AsyncSession, customer: User
+) -> None:
+    raw_token = create_refresh_token()
+    db_session.add(
+        RefreshToken(
+            user_id=customer.id,
+            token_hash=hash_refresh_token(raw_token),
+            expires_at=datetime.now(UTC) - timedelta(minutes=1),
+        )
+    )
+    await db_session.commit()
+
+    response = await client.post(REFRESH_URL, json={"refresh_token": raw_token})
+
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "invalid_credentials"
+
+
+async def test_refresh_rejects_inactive_user(
+    client: AsyncClient, db_session: AsyncSession, make_user
+) -> None:
+    user = await make_user(email="refresh-inactive@example.com")
+    tokens = await login(client, {"email": user.email, "password": DEFAULT_PASSWORD})
+
+    user.is_active = False
+    await db_session.commit()
+
+    response = await client.post(REFRESH_URL, json={"refresh_token": tokens["refresh_token"]})
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "inactive_user"
+
+
+async def test_refresh_requires_a_token(client: AsyncClient) -> None:
+    response = await client.post(REFRESH_URL, json={})
+
+    assert response.status_code == 422

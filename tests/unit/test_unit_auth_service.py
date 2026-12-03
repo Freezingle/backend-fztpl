@@ -1,6 +1,6 @@
 """Unit tests for AuthService against an in-memory repository double."""
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -10,16 +10,28 @@ from app.core.exceptions import (
     InactiveUserError,
     InvalidCredentialsError,
 )
-from app.core.security import create_access_token, decode_access_token, verify_password
+from app.core.security import (
+    create_access_token,
+    create_refresh_token,
+    decode_access_token,
+    hash_refresh_token,
+    verify_password,
+)
 from app.schemas.user import UserCreate
 from app.services.auth_service import AuthService
 from tests.helpers import DEFAULT_PASSWORD
-from tests.unit.fakes import FakeUserRepository
+from tests.unit.fakes import FakeRefreshTokenRepository, FakeUserRepository
 
 
 def build_service() -> tuple[AuthService, FakeUserRepository]:
     repository = FakeUserRepository()
-    return AuthService(repository), repository
+    return AuthService(repository, FakeRefreshTokenRepository()), repository
+
+
+def refresh_repository(service: AuthService) -> FakeRefreshTokenRepository:
+    repository = service.refresh_token_repository
+    assert isinstance(repository, FakeRefreshTokenRepository)
+    return repository
 
 
 def make_payload(email: str = "user@example.com", password: str = DEFAULT_PASSWORD) -> UserCreate:
@@ -94,6 +106,103 @@ async def test_login_returns_token_for_the_user() -> None:
 
     assert token_response.token_type == "bearer"
     assert decode_access_token(token_response.access_token)["sub"] == str(user.id)
+    assert token_response.refresh_token
+
+
+async def test_login_stores_only_a_hash_of_the_refresh_token() -> None:
+    service, _ = build_service()
+    user = await service.register_user(make_payload())
+
+    token_response = await service.login("user@example.com", DEFAULT_PASSWORD)
+
+    stored = refresh_repository(service).tokens
+    assert len(stored) == 1
+    assert stored[0].user_id == user.id
+    assert stored[0].token_hash == hash_refresh_token(token_response.refresh_token)
+    assert stored[0].token_hash != token_response.refresh_token
+    assert stored[0].revoked_at is None
+    assert stored[0].expires_at > datetime.now(UTC)
+
+
+async def test_refresh_rotates_tokens_and_revokes_the_old_one() -> None:
+    service, _ = build_service()
+    user = await service.register_user(make_payload())
+    original = await service.login("user@example.com", DEFAULT_PASSWORD)
+
+    refreshed = await service.refresh_access_token(original.refresh_token)
+
+    assert refreshed.refresh_token != original.refresh_token
+    assert decode_access_token(refreshed.access_token)["sub"] == str(user.id)
+
+    tokens = refresh_repository(service).tokens
+    assert len(tokens) == 2
+    old = next(
+        token for token in tokens if token.token_hash == hash_refresh_token(original.refresh_token)
+    )
+    assert old.revoked_at is not None
+
+    with pytest.raises(InvalidCredentialsError):
+        await service.refresh_access_token(original.refresh_token)
+
+
+async def test_refresh_rejects_unknown_token() -> None:
+    service, _ = build_service()
+
+    with pytest.raises(InvalidCredentialsError):
+        await service.refresh_access_token("never-issued")
+
+
+async def test_refresh_rejects_revoked_token() -> None:
+    service, _ = build_service()
+    user = await service.register_user(make_payload())
+    raw = create_refresh_token()
+    refresh_repository(service).add(
+        user_id=user.id,
+        token_hash=hash_refresh_token(raw),
+        expires_at=datetime.now(UTC) + timedelta(days=1),
+        revoked_at=datetime.now(UTC),
+    )
+
+    with pytest.raises(InvalidCredentialsError):
+        await service.refresh_access_token(raw)
+
+
+async def test_refresh_rejects_expired_token_without_issuing_a_new_one() -> None:
+    service, _ = build_service()
+    user = await service.register_user(make_payload())
+    raw = create_refresh_token()
+    refresh_repository(service).add(
+        user_id=user.id,
+        token_hash=hash_refresh_token(raw),
+        expires_at=datetime.now(UTC) - timedelta(seconds=1),
+    )
+
+    with pytest.raises(InvalidCredentialsError):
+        await service.refresh_access_token(raw)
+
+    assert len(refresh_repository(service).tokens) == 1
+
+
+async def test_refresh_rejects_deleted_user() -> None:
+    service, repository = build_service()
+    await service.register_user(make_payload())
+    original = await service.login("user@example.com", DEFAULT_PASSWORD)
+    repository.users.clear()
+
+    with pytest.raises(InvalidCredentialsError):
+        await service.refresh_access_token(original.refresh_token)
+
+    assert refresh_repository(service).tokens[0].revoked_at is None
+
+
+async def test_refresh_rejects_inactive_user() -> None:
+    service, repository = build_service()
+    user = await service.register_user(make_payload())
+    original = await service.login("user@example.com", DEFAULT_PASSWORD)
+    repository.users[user.id].is_active = False
+
+    with pytest.raises(InactiveUserError):
+        await service.refresh_access_token(original.refresh_token)
 
 
 async def test_get_current_user_returns_user_for_valid_token() -> None:

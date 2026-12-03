@@ -110,6 +110,7 @@ async def test_role_claim_in_token_does_not_grant_admin(
             "sub": str(customer.id),
             "role": "ADMIN",
             "is_superuser": True,
+            "type": "access",
             "exp": datetime.now(UTC) + timedelta(minutes=5),
         },
         settings.jwt_secret_key,

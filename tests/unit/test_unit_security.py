@@ -10,6 +10,7 @@ from app.core.config import get_settings
 from app.core.security import (
     create_access_token,
     decode_access_token,
+    get_refresh_token_expiry,
     hash_password,
     verify_password,
 )
@@ -84,6 +85,20 @@ def test_expired_token_is_rejected() -> None:
 
     with pytest.raises(jwt.ExpiredSignatureError):
         decode_access_token(token)
+
+
+def test_refresh_token_expiry_uses_configured_lifetime(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("REFRESH_TOKEN_EXPIRE_DAYS", "3")
+    get_settings.cache_clear()
+
+    expires_at = get_refresh_token_expiry()
+
+    delta = expires_at - datetime.now(UTC)
+    assert (
+        timedelta(days=3) - timedelta(seconds=5) < delta < timedelta(days=3) + timedelta(seconds=5)
+    )
 
 
 def test_token_signed_with_another_secret_is_rejected() -> None:

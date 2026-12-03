@@ -62,6 +62,7 @@ def _apply_test_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         "JWT_SECRET_KEY": TEST_JWT_SECRET,
         "JWT_ALGORITHM": "HS256",
         "ACCESS_TOKEN_EXPIRE_MINUTES": "30",
+        "REFRESH_TOKEN_EXPIRE_DAYS": "7",
         "BACKEND_CORS_ORIGINS": "http://testserver,http://localhost:3000",
     }
     for key, value in values.items():

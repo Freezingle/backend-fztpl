@@ -143,13 +143,17 @@ async def test_concurrent_cancellation_of_one_booking_happens_once(
 async def test_concurrent_registration_keeps_a_single_user(
     postgres_session_factory, postgres_db_session
 ) -> None:
+    from app.repositories.refresh_token_repository import RefreshTokenRepository
     from app.repositories.user_repository import UserRepository
     from app.schemas.user import UserCreate
     from app.services.auth_service import AuthService
 
     async def attempt_registration() -> str:
         async with postgres_session_factory() as session:
-            auth = AuthService(UserRepository(session))
+            auth = AuthService(
+                UserRepository(session),
+                RefreshTokenRepository(session),
+            )
             try:
                 await auth.register_user(
                     UserCreate(

@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     jwt_secret_key: str = Field(default="change-this-local-development-secret", min_length=32)
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = Field(default=30, gt=0)
+    refresh_token_expire_days: int = Field(default=7, gt=0)
 
     # NoDecode stops pydantic-settings from json.loads()-ing this env var
     backend_cors_origins: Annotated[list[str], NoDecode] = [

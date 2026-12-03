@@ -6,7 +6,7 @@ import jwt
 from httpx import AsyncClient
 
 from app.core.config import get_settings
-from app.core.security import create_access_token
+from app.core.security import create_access_token, create_refresh_token
 from app.models.user import User
 
 ME_URL = "/api/v1/auth/me"
@@ -116,6 +116,15 @@ async def test_malformed_bearer_value_is_rejected(client: AsyncClient) -> None:
     response = await client.get(ME_URL, headers={"Authorization": "Bearer"})
 
     assert response.status_code == 401
+
+
+async def test_refresh_token_cannot_be_used_as_a_bearer_token(client: AsyncClient) -> None:
+    refresh_token = create_refresh_token()
+
+    response = await client.get(ME_URL, headers={"Authorization": f"Bearer {refresh_token}"})
+
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "invalid_credentials"
 
 
 async def test_token_is_not_accepted_from_query_string(client: AsyncClient, customer: User) -> None:

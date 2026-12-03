@@ -1,4 +1,3 @@
-
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response, status
@@ -79,9 +78,7 @@ async def refresh_token(
     session: Annotated[AsyncSession, Depends(get_db_session)],
     auth_service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> TokenResponse:
-    tokens = await auth_service.refresh_access_token(
-        data.refresh_token
-    )
+    tokens = await auth_service.refresh_access_token(data.refresh_token)
 
     await session.commit()
 

@@ -9,9 +9,9 @@ from app.core.exceptions import ForbiddenError, InvalidCredentialsError
 from app.db.session import get_db_session
 from app.models.user import User, UserRole
 from app.repositories.booking_repository import BookingRepository
+from app.repositories.refresh_token_repository import RefreshTokenRepository
 from app.repositories.service_repository import ServiceRepository
 from app.repositories.user_repository import UserRepository
-from app.repositories.refresh_token_repository import RefreshTokenRepository
 from app.services.auth_service import AuthService
 from app.services.booking_service import BookingService
 from app.services.service_service import ServiceService

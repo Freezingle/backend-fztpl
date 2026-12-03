@@ -19,11 +19,10 @@ from app.core.security import (
     verify_password,
 )
 from app.models.user import User
-from app.repositories.user_repository import UserRepository
 from app.repositories.refresh_token_repository import RefreshTokenRepository
+from app.repositories.user_repository import UserRepository
 from app.schemas.auth import TokenResponse
 from app.schemas.user import UserCreate
-
 
 logger = logging.getLogger(__name__)
 
@@ -38,14 +37,10 @@ class AuthService:
         self.refresh_token_repository = refresh_token_repository
 
     async def register_user(self, user_create: UserCreate) -> User:
-        existing_user = await self.user_repository.get_by_email(
-            str(user_create.email)
-        )
+        existing_user = await self.user_repository.get_by_email(str(user_create.email))
 
         if existing_user is not None:
-            raise DuplicateResourceError(
-                "A user with this email already exists"
-            )
+            raise DuplicateResourceError("A user with this email already exists")
 
         return await self.user_repository.create(
             email=str(user_create.email),
@@ -90,9 +85,7 @@ class AuthService:
     ) -> TokenResponse:
         token_hash = hash_refresh_token(refresh_token)
 
-        stored_token = await self.refresh_token_repository.get_by_hash(
-            token_hash
-        )
+        stored_token = await self.refresh_token_repository.get_by_hash(token_hash)
 
         if stored_token is None:
             raise InvalidCredentialsError("Invalid refresh token")
@@ -100,14 +93,21 @@ class AuthService:
         if stored_token.revoked_at is not None:
             raise InvalidCredentialsError("Refresh token has been revoked")
 
-        if stored_token.expires_at <= datetime.now(UTC):
+        expires_at = stored_token.expires_at
+
+        # SQLite drops the timezone, so normalise before comparing.
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=UTC)
+
+        if expires_at <= datetime.now(UTC):
             raise InvalidCredentialsError("Refresh token has expired")
 
-        user = await self.user_repository.get_by_id(
-            stored_token.user_id
-        )
+        user = await self.user_repository.get_by_id(stored_token.user_id)
 
-        if user is None or not user.is_active:
+        if user is None:
+            raise InvalidCredentialsError("Invalid refresh token")
+
+        if not user.is_active:
             raise InactiveUserError()
 
         # Revoke the old refresh token.
@@ -139,16 +139,12 @@ class AuthService:
             user_id = UUID(subject)
 
         except (ValueError, jwt.InvalidTokenError) as exc:
-            raise InvalidCredentialsError(
-                "Could not validate credentials"
-            ) from exc
+            raise InvalidCredentialsError("Could not validate credentials") from exc
 
         user = await self.user_repository.get_by_id(user_id)
 
         if user is None:
-            raise InvalidCredentialsError(
-                "Could not validate credentials"
-            )
+            raise InvalidCredentialsError("Could not validate credentials")
 
         if not user.is_active:
             raise InactiveUserError()

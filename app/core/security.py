@@ -1,7 +1,5 @@
-
 import hashlib
 import secrets
-
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -11,8 +9,6 @@ from pwdlib import PasswordHash
 from app.core.config import get_settings
 
 password_hash = PasswordHash.recommended()
-
-REFRESH_TOKEN_EXPIRE_DAYS = 7
 
 
 def hash_password(password: str) -> str:
@@ -30,10 +26,7 @@ def create_access_token(
     settings = get_settings()
 
     now = datetime.now(UTC)
-    expires_at = now + (
-        expires_delta
-        or timedelta(minutes=settings.access_token_expire_minutes)
-    )
+    expires_at = now + (expires_delta or timedelta(minutes=settings.access_token_expire_minutes))
 
     payload = {
         "sub": str(subject),
@@ -73,6 +66,5 @@ def hash_refresh_token(token: str) -> str:
 
 
 def get_refresh_token_expiry() -> datetime:
-    return datetime.now(UTC) + timedelta(
-        days=REFRESH_TOKEN_EXPIRE_DAYS
-    )
+    settings = get_settings()
+    return datetime.now(UTC) + timedelta(days=settings.refresh_token_expire_days)

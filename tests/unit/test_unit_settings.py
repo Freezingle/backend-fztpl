@@ -54,6 +54,11 @@ def test_access_token_lifetime_must_be_positive() -> None:
         build_settings(access_token_expire_minutes=0)
 
 
+def test_refresh_token_lifetime_must_be_positive() -> None:
+    with pytest.raises(ValidationError):
+        build_settings(refresh_token_expire_days=0)
+
+
 def test_production_requires_a_real_secret() -> None:
     with pytest.raises(ValidationError, match="JWT_SECRET_KEY must be changed in production"):
         build_settings(app_env="production", jwt_secret_key="change-this-local-development-secret")

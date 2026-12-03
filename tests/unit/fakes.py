@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from app.models.booking import Booking, BookingStatus
+from app.models.refresh_token import RefreshToken
 from app.models.service import Service
 from app.models.user import User, UserRole
 
@@ -51,6 +52,45 @@ class FakeUserRepository:
         )
         self.users[user.id] = user
         return user
+
+
+class FakeRefreshTokenRepository:
+    def __init__(self) -> None:
+        self.tokens: list[RefreshToken] = []
+
+    def add(
+        self,
+        *,
+        user_id: UUID,
+        token_hash: str,
+        expires_at: datetime,
+        revoked_at: datetime | None = None,
+    ) -> RefreshToken:
+        token = RefreshToken(
+            id=uuid4(),
+            user_id=user_id,
+            token_hash=token_hash,
+            expires_at=expires_at,
+            revoked_at=revoked_at,
+            created_at=_now(),
+        )
+        self.tokens.append(token)
+        return token
+
+    async def create(
+        self,
+        *,
+        user_id: UUID,
+        token_hash: str,
+        expires_at: datetime,
+    ) -> RefreshToken:
+        return self.add(user_id=user_id, token_hash=token_hash, expires_at=expires_at)
+
+    async def get_by_hash(self, token_hash: str) -> RefreshToken | None:
+        return next((token for token in self.tokens if token.token_hash == token_hash), None)
+
+    async def revoke(self, token: RefreshToken) -> None:
+        token.revoked_at = _now()
 
 
 class FakeServiceRepository:
