@@ -11,6 +11,7 @@ from app.models.user import User, UserRole
 from app.repositories.booking_repository import BookingRepository
 from app.repositories.service_repository import ServiceRepository
 from app.repositories.user_repository import UserRepository
+from app.repositories.refresh_token_repository import RefreshTokenRepository
 from app.services.auth_service import AuthService
 from app.services.booking_service import BookingService
 from app.services.service_service import ServiceService
@@ -32,8 +33,14 @@ async def get_service_repository(
 
 async def get_auth_service(
     user_repository: Annotated[UserRepository, Depends(get_user_repository)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> AsyncIterator[AuthService]:
-    yield AuthService(user_repository)
+    refresh_token_repository = RefreshTokenRepository(session)
+
+    yield AuthService(
+        user_repository=user_repository,
+        refresh_token_repository=refresh_token_repository,
+    )
 
 
 async def get_service_service(
