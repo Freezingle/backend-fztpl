@@ -50,18 +50,32 @@ def error_response(status_code: int, message: str, code: str) -> JSONResponse:
 
 def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(AppError)
-    async def handle_app_error(_request: Request, exc: AppError) -> JSONResponse:
+    async def handle_app_error(request: Request, exc: AppError) -> JSONResponse:
+        logger.warning(
+            "%s %s failed with %s (%s): %s",
+            request.method,
+            request.url.path,
+            exc.status_code,
+            exc.code,
+            exc.message,
+        )
         return error_response(exc.status_code, exc.message, exc.code)
 
     @app.exception_handler(RequestValidationError)
     async def handle_validation_error(
-        _request: Request,
+        request: Request,
         exc: RequestValidationError,
     ) -> JSONResponse:
         details = [
             {"loc": error["loc"], "msg": error["msg"], "type": error["type"]}
             for error in exc.errors()
         ]
+        logger.warning(
+            "%s %s failed validation: %s",
+            request.method,
+            request.url.path,
+            details,
+        )
         return JSONResponse(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             content={
@@ -75,7 +89,7 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(StarletteHTTPException)
     async def handle_http_error(
-        _request: Request,
+        request: Request,
         exc: StarletteHTTPException,
     ) -> JSONResponse:
         code = "http_error"
@@ -83,6 +97,14 @@ def register_exception_handlers(app: FastAPI) -> None:
             code = "unauthorized"
         if exc.status_code == status.HTTP_404_NOT_FOUND:
             code = "not_found"
+        logger.warning(
+            "%s %s failed with %s (%s): %s",
+            request.method,
+            request.url.path,
+            exc.status_code,
+            code,
+            exc.detail,
+        )
         return error_response(exc.status_code, str(exc.detail), code)
 
     @app.exception_handler(SQLAlchemyError)

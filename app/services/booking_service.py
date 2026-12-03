@@ -1,9 +1,12 @@
+import logging
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from app.core.exceptions import AppError, NotFoundError
 from app.models.booking import Booking, BookingStatus
 from app.repositories.booking_repository import BookingRepository
+
+logger = logging.getLogger(__name__)
 
 
 class BookingService:
@@ -36,9 +39,19 @@ class BookingService:
         service = await self.repository.lock_active_service(service_id)
 
         if service is None:
+            logger.warning(
+                "Booking rejected for customer %s: service %s is unavailable",
+                customer_id,
+                service_id,
+            )
             raise NotFoundError("Active service not found")
 
         if scheduled_at.tzinfo is None or scheduled_at.utcoffset() is None:
+            logger.warning(
+                "Booking rejected for customer %s: timezone missing from %s",
+                customer_id,
+                scheduled_at,
+            )
             raise AppError(
                 "Booking time must include timezone information",
                 422,
@@ -48,6 +61,11 @@ class BookingService:
         now = datetime.now(UTC)
 
         if scheduled_at.astimezone(UTC) <= now:
+            logger.warning(
+                "Booking rejected for customer %s: %s is not in the future",
+                customer_id,
+                scheduled_at,
+            )
             raise AppError(
                 "Booking must be scheduled in the future",
                 422,
@@ -61,13 +79,18 @@ class BookingService:
             scheduled_at,
             ends_at,
         ):
+            logger.warning(
+                "Booking conflict for service %s at %s",
+                service_id,
+                scheduled_at,
+            )
             raise AppError(
                 "This service is already booked for the selected time",
                 409,
                 "booking_conflict",
             )
 
-        return await self.repository.create(
+        booking = await self.repository.create(
             customer_id=customer_id,
             service_id=service.id,
             service_name=service.name,
@@ -78,19 +101,35 @@ class BookingService:
             notes=notes,
             status=BookingStatus.PENDING,
         )
+        logger.info(
+            "Created booking %s for customer %s (service %s, %s to %s)",
+            booking.id,
+            customer_id,
+            service.id,
+            scheduled_at,
+            ends_at,
+        )
+        return booking
 
     async def _cancel_booking(self, booking: Booking) -> Booking:
         if BookingStatus.CANCELLED not in self.ALLOWED_TRANSITIONS[booking.status]:
+            logger.warning(
+                "Cancellation rejected for booking %s in %s status",
+                booking.id,
+                booking.status.value,
+            )
             raise AppError(
                 f"Booking cannot be cancelled from {booking.status.value} status",
                 409,
                 "invalid_status_transition",
             )
 
-        return await self.repository.update_status(
+        cancelled = await self.repository.update_status(
             booking,
             BookingStatus.CANCELLED,
         )
+        logger.info("Cancelled booking %s", cancelled.id)
+        return cancelled
 
     async def cancel_booking(
         self,
@@ -106,6 +145,11 @@ class BookingService:
         )
 
         if booking is None:
+            logger.warning(
+                "Booking %s not found for customer %s",
+                booking_id,
+                customer_id,
+            )
             raise NotFoundError("Booking not found")
 
         return await self._cancel_booking(booking)
@@ -122,6 +166,7 @@ class BookingService:
         )
 
         if booking is None:
+            logger.warning("Booking %s not found for admin cancellation", booking_id)
             raise NotFoundError("Booking not found")
 
         return await self._cancel_booking(booking)
@@ -137,21 +182,36 @@ class BookingService:
         )
 
         if booking is None:
+            logger.warning("Booking %s not found for status update", booking_id)
             raise NotFoundError("Booking not found")
 
         allowed = self.ALLOWED_TRANSITIONS[booking.status]
 
         if new_status not in allowed:
+            logger.warning(
+                "Status transition rejected for booking %s: %s -> %s",
+                booking.id,
+                booking.status.value,
+                new_status.value,
+            )
             raise AppError(
                 f"Cannot change booking status from {booking.status.value} to {new_status.value}",
                 409,
                 "invalid_status_transition",
             )
 
-        return await self.repository.update_status(
+        previous = booking.status
+        updated = await self.repository.update_status(
             booking,
             new_status,
         )
+        logger.info(
+            "Booking %s status changed %s -> %s",
+            updated.id,
+            previous.value,
+            updated.status.value,
+        )
+        return updated
 
     async def get_customer_bookings(
         self,
