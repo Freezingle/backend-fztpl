@@ -50,6 +50,25 @@ async def test_create_booking_snapshots_service_details() -> None:
     assert booking.notes == "Please use a firm pressure"
 
 
+async def test_create_booking_deactivates_the_service() -> None:
+    service, repository = build_service()
+    bookable = repository.add_service(make_service_row())
+
+    await service.create_booking(uuid4(), bookable.id, future_slot(minutes=120))
+
+    assert bookable.is_active is False
+    assert repository.service_active_calls == [(bookable.id, False)]
+
+
+async def test_create_booking_rejects_an_already_taken_service() -> None:
+    service, repository = build_service()
+    bookable = repository.add_service(make_service_row())
+    await service.create_booking(uuid4(), bookable.id, future_slot(minutes=120))
+
+    with pytest.raises(NotFoundError):
+        await service.create_booking(uuid4(), bookable.id, future_slot(minutes=600))
+
+
 async def test_create_booking_rejects_unknown_service() -> None:
     service, _ = build_service()
 
@@ -153,6 +172,46 @@ async def test_cancel_confirmed_booking_succeeds() -> None:
     cancelled = await service.cancel_booking(booking.id, booking.customer_id)
 
     assert cancelled.status is BookingStatus.CANCELLED
+
+
+async def test_cancel_booking_makes_the_service_bookable_again() -> None:
+    service, repository = build_service()
+    bookable = repository.add_service(make_service_row())
+    booking = await service.create_booking(uuid4(), bookable.id, future_slot(minutes=120))
+
+    await service.cancel_booking(booking.id, booking.customer_id)
+
+    assert bookable.is_active is True
+    assert repository.service_active_calls == [
+        (bookable.id, False),
+        (bookable.id, True),
+    ]
+
+
+async def test_admin_cancel_can_keep_the_service_inactive() -> None:
+    service, repository = build_service()
+    bookable = repository.add_service(make_service_row())
+    booking = await service.create_booking(uuid4(), bookable.id, future_slot(minutes=120))
+
+    cancelled = await service.admin_cancel_booking(
+        booking.id,
+        reactivate_service=False,
+    )
+
+    assert cancelled.status is BookingStatus.CANCELLED
+    assert bookable.is_active is False
+    assert repository.service_active_calls == [(bookable.id, False)]
+
+
+async def test_cancelling_through_a_status_update_frees_the_service() -> None:
+    service, repository = build_service()
+    bookable = repository.add_service(make_service_row())
+    booking = await service.create_booking(uuid4(), bookable.id, future_slot(minutes=120))
+
+    updated = await service.update_booking_status(booking.id, BookingStatus.CANCELLED)
+
+    assert updated.status is BookingStatus.CANCELLED
+    assert bookable.is_active is True
 
 
 async def test_cancel_completed_booking_is_rejected() -> None:

@@ -72,10 +72,12 @@ async def test_concurrent_bookings_for_one_slot_create_exactly_one(
     )
 
     created = [outcome for outcome in outcomes if outcome[0] == "created"]
-    conflicts = [outcome for outcome in outcomes if outcome[1] == "booking_conflict"]
+    rejected = [outcome for outcome in outcomes if outcome[0] != "created"]
 
     assert len(created) == 1, outcomes
-    assert len(conflicts) == 9, outcomes
+    # Creating the booking also takes the service, so every loser sees an
+    # inactive (and therefore missing) service rather than a slot conflict.
+    assert rejected == [("app_error", "not_found")] * 9, outcomes
 
     total = await postgres_db_session.scalar(
         select(func.count()).select_from(Booking).where(Booking.service_id == service.id)
@@ -83,7 +85,7 @@ async def test_concurrent_bookings_for_one_slot_create_exactly_one(
     assert total == 1
 
 
-async def test_concurrent_booking_of_adjacent_slots_all_succeed(
+async def test_concurrent_bookings_for_different_slots_still_take_the_service_once(
     postgres_session_factory, postgres_db_session
 ) -> None:
     customer = await create_user(postgres_db_session, email="adjacent@example.com")
@@ -102,7 +104,7 @@ async def test_concurrent_booking_of_adjacent_slots_all_succeed(
         )
     )
 
-    assert [outcome[0] for outcome in outcomes] == ["created"] * 4
+    assert [outcome[0] for outcome in outcomes].count("created") == 1, outcomes
 
 
 async def test_concurrent_cancellation_of_one_booking_happens_once(
@@ -198,7 +200,7 @@ async def test_api_prevents_double_booking_under_load(postgres_client, postgres_
     statuses = await asyncio.gather(*(book() for _ in range(8)))
 
     assert statuses.count(201) == 1, statuses
-    assert statuses.count(409) == 7, statuses
+    assert statuses.count(404) == 7, statuses
 
     total = await postgres_db_session.scalar(
         select(func.count()).select_from(Booking).where(Booking.service_id == service.id)

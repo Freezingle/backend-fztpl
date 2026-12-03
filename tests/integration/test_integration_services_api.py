@@ -3,8 +3,14 @@
 from decimal import Decimal
 
 from httpx import AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.booking import BookingStatus
+from app.models.service import Service
 
 SERVICES_URL = "/api/v1/services/"
+BOOKINGS_URL = "/api/v1/bookings/"
 
 
 def service_payload(**overrides: object) -> dict[str, object]:
@@ -159,6 +165,70 @@ async def test_admin_can_delete_a_service(
 
     assert response.status_code == 204
     assert (await client.get(f"{SERVICES_URL}{service.id}")).status_code == 404
+
+
+async def test_delete_cancels_open_bookings_and_keeps_the_service_inactive(
+    client: AsyncClient,
+    admin_headers: dict[str, str],
+    db_session: AsyncSession,
+    service,
+    make_booking,
+    customer,
+) -> None:
+    await make_booking(customer=customer, service=service)
+
+    response = await client.delete(f"{SERVICES_URL}{service.id}", headers=admin_headers)
+
+    bookings = await client.get(BOOKINGS_URL, headers=admin_headers)
+    is_active = await db_session.scalar(select(Service.is_active).where(Service.id == service.id))
+
+    assert response.status_code == 204
+    assert [item["status"] for item in bookings.json()] == ["CANCELLED"]
+    assert is_active is False
+    assert (await client.get(f"{SERVICES_URL}{service.id}")).status_code == 404
+
+
+async def test_delete_keeps_completed_history_as_an_inactive_service(
+    client: AsyncClient,
+    admin_headers: dict[str, str],
+    db_session: AsyncSession,
+    service,
+    make_booking,
+    customer,
+) -> None:
+    completed = await make_booking(
+        customer=customer,
+        service=service,
+        status=BookingStatus.COMPLETED,
+    )
+
+    response = await client.delete(f"{SERVICES_URL}{service.id}", headers=admin_headers)
+
+    is_active = await db_session.scalar(select(Service.is_active).where(Service.id == service.id))
+    bookings = await client.get(BOOKINGS_URL, headers=admin_headers)
+
+    assert response.status_code == 204
+    assert is_active is False
+    assert [item["id"] for item in bookings.json()] == [str(completed.id)]
+
+
+async def test_delete_rejects_a_service_with_an_in_progress_booking(
+    client: AsyncClient,
+    admin_headers: dict[str, str],
+    service,
+    make_booking,
+    customer,
+) -> None:
+    await make_booking(
+        customer=customer,
+        service=service,
+        status=BookingStatus.IN_PROGRESS,
+    )
+
+    response = await client.delete(f"{SERVICES_URL}{service.id}", headers=admin_headers)
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "service_has_active_bookings"
 
 
 async def test_update_unknown_service_returns_404(

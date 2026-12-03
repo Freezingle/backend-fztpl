@@ -5,15 +5,28 @@ from uuid import uuid4
 
 import pytest
 
-from app.core.exceptions import DuplicateResourceError, NotFoundError
+from app.core.exceptions import AppError, DuplicateResourceError, NotFoundError
+from app.models.booking import BookingStatus
 from app.schemas.service import ServiceCreate, ServiceUpdate
+from app.services.booking_service import BookingService
 from app.services.service_service import ServiceService
-from tests.unit.fakes import FakeServiceRepository
+from tests.unit.fakes import FakeBookingRepository, FakeServiceRepository
+
+
+def build_with_bookings() -> tuple[ServiceService, FakeServiceRepository, FakeBookingRepository]:
+    repository = FakeServiceRepository()
+    booking_repository = FakeBookingRepository()
+    booking_service = BookingService(booking_repository)
+    return (
+        ServiceService(repository, booking_repository, booking_service),
+        repository,
+        booking_repository,
+    )
 
 
 def build_service() -> tuple[ServiceService, FakeServiceRepository]:
-    repository = FakeServiceRepository()
-    return ServiceService(repository), repository
+    service, repository, _ = build_with_bookings()
+    return service, repository
 
 
 def make_create(name: str = "Deep Tissue Massage") -> ServiceCreate:
@@ -137,15 +150,78 @@ async def test_update_missing_service_raises_not_found() -> None:
         await service.update(uuid4(), ServiceUpdate(name="Any"))
 
 
-async def test_delete_deactivates_service() -> None:
-    service, repository = build_service()
+async def test_delete_removes_a_service_without_bookings() -> None:
+    service, repository, _ = build_with_bookings()
     existing = repository.add()
 
     await service.delete(existing.id)
 
+    assert repository.services == []
+    assert repository.deleted == [existing]
+
+
+async def test_delete_deactivates_and_cancels_open_bookings() -> None:
+    service, repository, bookings = build_with_bookings()
+    existing = repository.add()
+    pending = bookings.add_booking(service_id=existing.id, status=BookingStatus.PENDING)
+    confirmed = bookings.add_booking(service_id=existing.id, status=BookingStatus.CONFIRMED)
+
+    await service.delete(existing.id)
+
+    assert pending.status is BookingStatus.CANCELLED
+    assert confirmed.status is BookingStatus.CANCELLED
     assert existing.is_active is False
-    assert repository.services == [existing]
     assert repository.deleted == []
+
+
+async def test_delete_keeps_a_service_that_has_cancelled_history() -> None:
+    service, repository, bookings = build_with_bookings()
+    existing = repository.add()
+    bookings.add_booking(service_id=existing.id, status=BookingStatus.CANCELLED)
+
+    await service.delete(existing.id)
+
+    assert existing.is_active is False
+    assert repository.deleted == []
+    assert repository.services == [existing]
+
+
+async def test_delete_keeps_completed_history_as_an_inactive_service() -> None:
+    service, repository, bookings = build_with_bookings()
+    existing = repository.add()
+    bookings.add_booking(service_id=existing.id, status=BookingStatus.COMPLETED)
+    open_booking = bookings.add_booking(service_id=existing.id, status=BookingStatus.PENDING)
+
+    await service.delete(existing.id)
+
+    assert existing.is_active is False
+    assert open_booking.status is BookingStatus.CANCELLED
+    assert repository.deleted == []
+    assert repository.services == [existing]
+
+
+async def test_delete_rejects_a_service_with_bookings_in_progress() -> None:
+    service, repository, bookings = build_with_bookings()
+    existing = repository.add()
+    bookings.add_booking(service_id=existing.id, status=BookingStatus.IN_PROGRESS)
+
+    with pytest.raises(AppError) as exc_info:
+        await service.delete(existing.id)
+
+    assert exc_info.value.status_code == 409
+    assert exc_info.value.code == "service_has_active_bookings"
+    assert existing.is_active is True
+    assert repository.deleted == []
+
+
+async def test_delete_ignores_bookings_of_other_services() -> None:
+    service, repository, bookings = build_with_bookings()
+    existing = repository.add()
+    bookings.add_booking(status=BookingStatus.IN_PROGRESS)
+
+    await service.delete(existing.id)
+
+    assert repository.deleted == [existing]
 
 
 async def test_delete_missing_service_raises_not_found() -> None:

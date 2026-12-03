@@ -7,6 +7,7 @@ from httpx import AsyncClient
 from tests.helpers import future_slot
 
 BOOKINGS_URL = "/api/v1/bookings/"
+SERVICES_URL = "/api/v1/services/"
 
 
 def booking_payload(service, scheduled_at: datetime, notes: str | None = None) -> dict[str, object]:
@@ -105,7 +106,7 @@ async def test_booking_requires_timezone(
     assert response.json()["error"]["code"] == "validation_error"
 
 
-async def test_overlapping_booking_is_rejected(
+async def test_second_booking_of_a_taken_service_is_rejected(
     client: AsyncClient,
     auth_headers: dict[str, str],
     other_customer_headers: dict[str, str],
@@ -119,31 +120,29 @@ async def test_overlapping_booking_is_rejected(
     )
     second = await client.post(
         BOOKINGS_URL,
-        json=booking_payload(service, slot + timedelta(minutes=30)),
-        headers=other_customer_headers,
-    )
-
-    assert first.status_code == 201
-    assert second.status_code == 409
-    assert second.json()["error"]["code"] == "booking_conflict"
-
-
-async def test_adjacent_booking_is_allowed(
-    client: AsyncClient,
-    auth_headers: dict[str, str],
-    other_customer_headers: dict[str, str],
-    service,
-) -> None:
-    slot = future_slot(minutes=120)
-    await client.post(BOOKINGS_URL, json=booking_payload(service, slot), headers=auth_headers)
-
-    response = await client.post(
-        BOOKINGS_URL,
         json=booking_payload(service, slot + timedelta(minutes=60)),
         headers=other_customer_headers,
     )
 
-    assert response.status_code == 201
+    assert first.status_code == 201
+    assert second.status_code == 404
+    assert second.json()["error"]["code"] == "not_found"
+
+
+async def test_booking_a_service_takes_it_off_the_catalogue(
+    client: AsyncClient, auth_headers: dict[str, str], service
+) -> None:
+    await client.post(
+        BOOKINGS_URL,
+        json=booking_payload(service, future_slot(minutes=120)),
+        headers=auth_headers,
+    )
+
+    catalogue = await client.get(SERVICES_URL)
+    detail = await client.get(f"{SERVICES_URL}{service.id}")
+
+    assert catalogue.json() == []
+    assert detail.status_code == 404
 
 
 async def test_cancelling_a_booking_frees_the_slot(

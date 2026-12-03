@@ -170,6 +170,7 @@ class FakeBookingRepository:
         self.services: dict[UUID, Service] = {}
         self.forced_active: bool | None = None
         self.last_get_by_id_kwargs: dict[str, object] = {}
+        self.service_active_calls: list[tuple[UUID, bool]] = []
 
     def add_service(self, service: Service) -> Service:
         self.services[service.id] = service
@@ -266,6 +267,20 @@ class FakeBookingRepository:
         if service_id is not None:
             rows = [booking for booking in rows if booking.service_id == service_id]
         return rows[offset : offset + limit]
+
+    async def list_for_service(
+        self,
+        service_id: UUID,
+        *,
+        for_update: bool = False,
+    ) -> list[Booking]:
+        return [booking for booking in self.bookings if booking.service_id == service_id]
+
+    async def set_service_active(self, service_id: UUID, is_active: bool) -> None:
+        self.service_active_calls.append((service_id, is_active))
+        service = self.services.get(service_id)
+        if service is not None:
+            service.is_active = is_active
 
     async def update_status(self, booking: Booking, status: BookingStatus) -> Booking:
         booking.status = status

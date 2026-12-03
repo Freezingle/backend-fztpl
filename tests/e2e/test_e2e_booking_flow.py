@@ -138,7 +138,7 @@ async def test_cancel_and_rebook_journey(
     assert statuses == ["CANCELLED", "PENDING"]
 
 
-async def test_two_customers_compete_for_one_slot(
+async def test_two_customers_compete_for_one_service(
     client: AsyncClient, admin_headers: dict[str, str]
 ) -> None:
     first_headers = await register_and_login(client, email="first@example.com")
@@ -164,8 +164,8 @@ async def test_two_customers_compete_for_one_slot(
     )
 
     assert first.status_code == 201
-    assert second.status_code == 409
-    assert second.json()["error"]["code"] == "booking_conflict"
+    assert second.status_code == 404
+    assert second.json()["error"]["code"] == "not_found"
 
 
 async def test_customer_cannot_reach_admin_workflow(

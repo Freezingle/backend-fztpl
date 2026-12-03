@@ -43,15 +43,6 @@ async def get_auth_service(
     )
 
 
-async def get_service_service(
-    repository: Annotated[
-        ServiceRepository,
-        Depends(get_service_repository),
-    ],
-) -> AsyncIterator[ServiceService]:
-    yield ServiceService(repository)
-
-
 async def get_current_user(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
     auth_service: Annotated[AuthService, Depends(get_auth_service)],
@@ -79,3 +70,19 @@ async def get_booking_service(
     repository: Annotated[BookingRepository, Depends(get_booking_repository)],
 ) -> AsyncIterator[BookingService]:
     yield BookingService(repository)
+
+
+async def get_service_service(
+    repository: Annotated[
+        ServiceRepository,
+        Depends(get_service_repository),
+    ],
+    booking_repository: Annotated[
+        BookingRepository,
+        Depends(get_booking_repository),
+    ],
+    booking_service: Annotated[BookingService, Depends(get_booking_service)],
+) -> AsyncIterator[ServiceService]:
+    # Every dependency above shares the request-scoped session, so deleting a
+    # service and cancelling its bookings happen in one transaction.
+    yield ServiceService(repository, booking_repository, booking_service)

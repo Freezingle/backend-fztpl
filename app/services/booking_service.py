@@ -101,8 +101,12 @@ class BookingService:
             notes=notes,
             status=BookingStatus.PENDING,
         )
+
+        # The service is now taken, so make it unavailable for other bookings.
+        await self.repository.set_service_active(service.id, False)
+
         logger.info(
-            "Created booking %s for customer %s (service %s, %s to %s)",
+            "Created booking %s for customer %s (service %s, %s to %s); service set to inactive",
             booking.id,
             customer_id,
             service.id,
@@ -111,7 +115,11 @@ class BookingService:
         )
         return booking
 
-    async def _cancel_booking(self, booking: Booking) -> Booking:
+    async def _cancel_booking(
+        self,
+        booking: Booking,
+        reactivate_service: bool = True,
+    ) -> Booking:
         if BookingStatus.CANCELLED not in self.ALLOWED_TRANSITIONS[booking.status]:
             logger.warning(
                 "Cancellation rejected for booking %s in %s status",
@@ -128,7 +136,18 @@ class BookingService:
             booking,
             BookingStatus.CANCELLED,
         )
-        logger.info("Cancelled booking %s", cancelled.id)
+
+        # The service is free again, so make it bookable.
+        if reactivate_service and cancelled.service_id is not None:
+            await self.repository.set_service_active(cancelled.service_id, True)
+            logger.info(
+                "Cancelled booking %s; service %s set to active",
+                cancelled.id,
+                cancelled.service_id,
+            )
+        else:
+            logger.info("Cancelled booking %s", cancelled.id)
+
         return cancelled
 
     async def cancel_booking(
@@ -157,8 +176,13 @@ class BookingService:
     async def admin_cancel_booking(
         self,
         booking_id: UUID,
+        reactivate_service: bool = True,
     ) -> Booking:
-        """Allow an admin to cancel any eligible booking."""
+        """Allow an admin to cancel any eligible booking.
+
+        Pass reactivate_service=False when the service is being deleted, so the
+        cancellation does not switch the service back on.
+        """
 
         booking = await self.repository.get_by_id(
             booking_id,
@@ -169,7 +193,10 @@ class BookingService:
             logger.warning("Booking %s not found for admin cancellation", booking_id)
             raise NotFoundError("Booking not found")
 
-        return await self._cancel_booking(booking)
+        return await self._cancel_booking(
+            booking,
+            reactivate_service=reactivate_service,
+        )
 
     async def update_booking_status(
         self,
@@ -199,6 +226,11 @@ class BookingService:
                 409,
                 "invalid_status_transition",
             )
+
+        # Cancelling through this method must free the service like any other
+        # cancellation.
+        if new_status == BookingStatus.CANCELLED:
+            return await self._cancel_booking(booking)
 
         previous = booking.status
         updated = await self.repository.update_status(

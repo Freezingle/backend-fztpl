@@ -190,6 +190,42 @@ async def test_booking_repository_lists_all_with_filters(
     assert [row.id for row in rows] == [expected.id]
 
 
+async def test_booking_repository_lists_bookings_for_a_service(
+    db_session: AsyncSession, make_user, make_service, make_booking
+) -> None:
+    repository = BookingRepository(db_session)
+    customer = await make_user(email="service-list@example.com")
+    service = await make_service()
+    other_service = await make_service(name="Other Service")
+    expected = await make_booking(customer=customer, service=service)
+    await make_booking(customer=customer, service=other_service)
+
+    rows = await repository.list_for_service(service.id)
+
+    assert [row.id for row in rows] == [expected.id]
+    assert await repository.list_for_service(service.id, for_update=True) != []
+
+
+async def test_booking_repository_toggles_the_service_active_flag(
+    db_session: AsyncSession, make_service
+) -> None:
+    from sqlalchemy import select
+
+    from app.models.service import Service
+
+    repository = BookingRepository(db_session)
+    service = await make_service()
+
+    def active_flag() -> object:
+        return select(Service.is_active).where(Service.id == service.id)
+
+    await repository.set_service_active(service.id, False)
+    assert await db_session.scalar(active_flag()) is False
+
+    await repository.set_service_active(service.id, True)
+    assert await db_session.scalar(active_flag()) is True
+
+
 async def test_booking_repository_returns_active_service_only(
     db_session: AsyncSession, make_service
 ) -> None:

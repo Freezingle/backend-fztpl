@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.booking import Booking, BookingStatus
@@ -106,6 +106,26 @@ class BookingRepository:
 
         result = await self.session.execute(query)
         return list(result.scalars().all())
+
+    async def list_for_service(
+        self,
+        service_id: UUID,
+        *,
+        for_update: bool = False,
+    ) -> list[Booking]:
+        query = select(Booking).where(Booking.service_id == service_id)
+
+        if for_update:
+            query = query.with_for_update()
+
+        result = await self.session.execute(query)
+        return list(result.scalars().all())
+
+    async def set_service_active(self, service_id: UUID, is_active: bool) -> None:
+        """Flip the bookable flag of a service as part of a booking lifecycle."""
+        await self.session.execute(
+            update(Service).where(Service.id == service_id).values(is_active=is_active)
+        )
 
     async def update_status(self, booking: Booking, status: BookingStatus) -> Booking:
         booking.status = status
